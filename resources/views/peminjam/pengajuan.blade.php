@@ -1,31 +1,33 @@
 {{--
   resources/views/peminjaman/create.blade.php
-  Halaman "Ajukan Peminjaman" (role Peminjam) — HANYA konten utama.
+  Halaman "Ajukan Peminjaman" (role Peminjam)
 --}}
 @extends('layouts.app')
 
 @section('content')
+@php
+  $isScanOpen = request()->boolean('scan') || session('open_scan_modal') || session('scan_error') || session('scan_success');
+  $displayKode = old('kode_pinjam', $kodePinjam ?? 'PNJ-2026-0232');
+@endphp
+
 <section id="loanPage" data-testid="loan-page">
   <div class="ln-head">
     <div>
-      <p class="ln-eyebrow">PROSES BISNIS <span>·</span> UNIT UA.RUPARUPAMA.AC.ID</p>
+      <p class="ln-eyebrow">SIRKULASI ASET <span>/</span> PEMINJAMAN</p>
       <h1 class="ln-title">Ajukan Peminjaman</h1>
     </div>
     <div class="ln-head-actions">
-      <button class="ln-btn ln-btn-outline" id="lnDownloadPdf" type="button" data-href="" data-testid="loan-download-pdf">
-        <svg viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M5 20h14" /></svg>
-        <span>Unduh formulir PDF</span>
-      </button>
-      <button class="ln-btn ln-btn-outline" id="lnDuplicateDraft" type="button" data-testid="loan-duplicate-draft">
-        <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg>
-        <span>Duplikat draf</span>
-      </button>
+      <a href="{{ route('peminjam.dashboard') }}" class="ln-btn ln-btn-outline">Kembali ke Dashboard</a>
     </div>
   </div>
 
+  @if (session('success'))
+    <div class="ln-alert ln-alert-success" role="status">{{ session('success') }}</div>
+  @endif
+
   @if ($errors->any())
-    <div class="ln-alert" role="alert" data-testid="loan-server-errors">
-      <strong>Pengajuan belum bisa dikirim.</strong>
+    <div class="ln-alert" role="alert">
+      <strong>Periksa kembali input pengajuan:</strong>
       <ul>
         @foreach ($errors->all() as $error)
           <li>{{ $error }}</li>
@@ -34,16 +36,15 @@
     </div>
   @endif
 
-  {{-- Hapus atribut data-demo="true" dan isi action="..." saat disambungkan ke route store --}}
-  <form class="ln-grid" id="loanForm" method="POST" action="" novalidate data-demo="true" data-testid="loan-form">
+  <form class="ln-grid" id="loanForm" method="POST" action="{{ route('peminjam.pengajuan.store') }}" novalidate data-testid="loan-form">
     @csrf
-    <input type="hidden" name="kode_pengajuan" value="{{ $kodePengajuan ?? 'PNJ-2026-0232' }}" />
+    <input type="hidden" name="kode_pinjam" value="{{ $displayKode }}" />
 
     {{-- Kolom Kiri: Formulir Pengajuan --}}
     <div class="ln-box" data-testid="loan-form-card">
       <div class="ln-box-head">
         <h2>Formulir pengajuan</h2>
-        <code class="ln-code" id="lnCodeBadge" data-testid="loan-code-badge">{{ $kodePengajuan ?? 'PNJ-2026-0232' }}</code>
+        <code class="ln-code" id="lnCodeBadge" data-testid="loan-code-badge">{{ $displayKode }}</code>
       </div>
 
       <div class="ln-box-body">
@@ -81,7 +82,7 @@
               id="lnTanggalPinjam"
               name="tanggal_pinjam"
               type="date"
-              value="{{ old('tanggal_pinjam', '2026-04-11') }}"
+              value="{{ old('tanggal_pinjam', now()->toDateString()) }}"
               data-required="Tanggal pinjam wajib diisi."
               data-testid="loan-input-start-date"
             />
@@ -92,13 +93,13 @@
             <label class="ln-label" for="lnJatuhTempo">Jatuh tempo <b>*</b></label>
             <input
               id="lnJatuhTempo"
-              name="jatuh_tempo"
+              name="tanggal_jatuh_tempo"
               type="date"
-              value="{{ old('jatuh_tempo', '2026-06-11') }}"
+              value="{{ old('tanggal_jatuh_tempo', now()->addDays(3)->toDateString()) }}"
               data-required="Jatuh tempo wajib diisi."
               data-testid="loan-input-due-date"
             />
-            <small class="ln-err" data-error-for="jatuh_tempo">@error('jatuh_tempo'){{ $message }}@enderror</small>
+            <small class="ln-err" data-error-for="tanggal_jatuh_tempo">@error('tanggal_jatuh_tempo'){{ $message }}@enderror</small>
           </div>
         </div>
 
@@ -116,7 +117,7 @@
             maxlength="500"
             placeholder="Waktu, tempat, dan nama pengantar…"
             data-testid="loan-input-notes"
-          >{{ old('catatan', 'Ambil 4 Nov pukul 09.00 di Gudang Lt. 1. Pengantar: Rendi (0812-3456-7890).') }}</textarea>
+          >{{ old('catatan') }}</textarea>
         </div>
 
         <div class="ln-field">
@@ -146,22 +147,48 @@
       <div class="ln-box" data-testid="loan-cart-card">
         <div class="ln-box-head">
           <h2>Aset yang diajukan</h2>
-          <span class="ln-badge" data-testid="loan-cart-count"><i></i><span id="lnCartCount">0 item</span></span>
+          <span class="ln-badge" data-testid="loan-cart-count"><i></i><span id="lnCartCount">{{ ($cartAssets ?? collect())->count() }} item</span></span>
         </div>
 
         <div class="ln-box-body">
-          <button class="ln-btn ln-btn-dark ln-full" id="lnOpenScan" type="button" data-testid="loan-open-scan">
+          <a href="{{ route('peminjam.pengajuan.create', ['scan' => 1]) }}" class="ln-btn ln-btn-dark ln-full" id="lnOpenScan" data-testid="loan-open-scan">
             <svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10" /></svg>
             <span>Tambah lewat scan QR</span>
-          </button>
+          </a>
 
-          <div class="ln-cart" id="lnCart" data-testid="loan-cart-list"></div>
+          <div class="ln-cart" id="lnCart" data-testid="loan-cart-list">
+            @forelse ($cartAssets ?? [] as $item)
+              <div class="ln-cart-item" data-asset-id="{{ $item->id }}">
+                <div class="ln-cart-copy">
+                  <code>{{ $item->kode_barang }}</code>
+                  <small>{{ $item->nama_barang }} · {{ $item->kondisi }} · {{ $item->lokasi ?? '-' }}</small>
+                </div>
+                <button
+                  type="submit"
+                  form="removeAssetForm-{{ $item->id }}"
+                  class="ln-remove"
+                  aria-label="Hapus {{ $item->kode_barang }}"
+                >&times;</button>
+              </div>
+            @empty
+              <div class="ln-cart-empty">
+                <strong>Belum ada aset dipilih</strong>
+                <span>Gunakan tombol Scan QR atau pilih dari aset tersedia serupa.</span>
+              </div>
+            @endforelse
+          </div>
+
           <small class="ln-err" data-error-for="asset_ids">@error('asset_ids'){{ $message }}@enderror</small>
-          <div id="lnHiddenInputs"></div>
+
+          <div id="lnHiddenInputs">
+            @foreach ($cartAssets ?? [] as $item)
+              <input type="hidden" name="asset_ids[]" value="{{ $item->id }}" />
+            @endforeach
+          </div>
 
           <div class="ln-note" data-testid="loan-rule-note">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v4M12 16h.01" /></svg>
-            <p>Hanya aset berstatus <strong>tersedia</strong> dan berkondisi <strong>Baik</strong> yang bisa masuk keranjang. Item tersimpan pada <code>loan_items</code> setelah pengajuan dikirim.</p>
+            <p>Hanya aset berstatus <strong>tersedia</strong> dan berkondisi <strong>Baik</strong> yang bisa masuk keranjang. Item tersimpan pada <code>loan__items</code> setelah pengajuan dikirim.</p>
           </div>
         </div>
       </div>
@@ -171,17 +198,55 @@
           <h2>Aset tersedia serupa</h2>
           <span class="ln-sub">di lokasi Anda</span>
         </div>
-        <div class="ln-box-body ln-similar" id="lnSimilar" data-testid="loan-similar-list"></div>
+        <div class="ln-box-body ln-similar" id="lnSimilar" data-testid="loan-similar-list">
+          @forelse ($similarAssets ?? [] as $similar)
+            <div class="ln-sim-item">
+              <div>
+                <strong>{{ $similar->nama_barang }}</strong>
+                <small>{{ $similar->kode_barang }} · {{ $similar->status }} · {{ $similar->kondisi }} · {{ $similar->lokasi ?? '-' }}</small>
+              </div>
+              <button
+                type="submit"
+                form="addSimilarForm-{{ $similar->id }}"
+                class="ln-add"
+              >Tambah</button>
+            </div>
+          @empty
+            <div class="ln-cart-empty">
+              <strong>Tidak ada aset serupa</strong>
+              <span>Semua aset tersedia sudah masuk atau belum ada stok siap pakai.</span>
+            </div>
+          @endforelse
+        </div>
       </div>
     </div>
   </form>
 
+  {{-- Form Tambah / Hapus Item Terpisah --}}
+  <form id="lnAddAssetForm" method="POST" action="{{ route('peminjam.pengajuan.item.add') }}">
+    @csrf
+  </form>
+
+  @foreach ($cartAssets ?? [] as $item)
+    <form id="removeAssetForm-{{ $item->id }}" method="POST" action="{{ route('peminjam.pengajuan.item.remove', $item->id) }}">
+      @csrf
+      @method('DELETE')
+    </form>
+  @endforeach
+
+  @foreach ($similarAssets ?? [] as $similar)
+    <form id="addSimilarForm-{{ $similar->id }}" method="POST" action="{{ route('peminjam.pengajuan.item.add') }}">
+      @csrf
+      <input type="hidden" name="asset_id" value="{{ $similar->id }}" />
+    </form>
+  @endforeach
+
   {{-- Modal Scan QR --}}
-  <div class="ln-backdrop hidden" id="lnScanModal" role="presentation">
+  <div class="ln-backdrop {{ $isScanOpen ? '' : 'hidden' }}" id="lnScanModal" role="presentation">
     <div class="ln-dialog" role="dialog" aria-modal="true" aria-labelledby="lnScanTitle" data-testid="loan-scan-modal">
-      <button class="ln-close" id="lnCloseScan" type="button" aria-label="Tutup" data-testid="loan-scan-close">
+      <a href="{{ route('peminjam.pengajuan.create') }}" class="ln-close" id="lnCloseScan" aria-label="Tutup" data-testid="loan-scan-close">
         <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg>
-      </button>
+      </a>
       <p class="ln-eyebrow">TAMBAH ASET</p>
       <h2 id="lnScanTitle">Scan QR aset</h2>
 
@@ -194,16 +259,37 @@
       <div class="ln-field">
         <label class="ln-label" for="lnManualCode">Atau ketik kode aset</label>
         <div class="ln-manual">
-          <input id="lnManualCode" type="text" placeholder="AST-2026-0144" autocomplete="off" data-testid="loan-scan-input" />
-          <button class="ln-btn ln-btn-primary" id="lnManualAdd" type="button" data-testid="loan-scan-add">Tambah</button>
+          <input
+            id="lnManualCode"
+            name="kode_aset"
+            form="lnAddAssetForm"
+            type="text"
+            value="{{ old('kode_aset') }}"
+            placeholder="AST-2026-0144"
+            autocomplete="off"
+            data-testid="loan-scan-input"
+          />
+          <button class="ln-btn ln-btn-primary" id="lnManualAdd" type="submit" form="lnAddAssetForm" data-testid="loan-scan-add">Tambah</button>
         </div>
       </div>
 
-      <div class="ln-scan-msg hidden" id="lnScanResult" role="status" data-testid="loan-scan-result"></div>
+      @if (session('scan_error'))
+        <div class="ln-scan-msg is-error" role="status" data-testid="loan-scan-result">{{ session('scan_error') }}</div>
+      @elseif (session('scan_success'))
+        <div class="ln-scan-msg" role="status" data-testid="loan-scan-result">{{ session('scan_success') }}</div>
+      @endif
 
       <div class="ln-quick">
         <span>Uji coba cepat:</span>
-        <div id="lnQuickCodes"></div>
+        <div id="lnQuickCodes">
+          @foreach ($quickAssets ?? [] as $quick)
+            <form method="POST" action="{{ route('peminjam.pengajuan.item.add') }}" style="display:inline;">
+              @csrf
+              <input type="hidden" name="kode_aset" value="{{ $quick->kode_barang }}" />
+              <button type="submit" class="ln-chip">{{ $quick->kode_barang }}</button>
+            </form>
+          @endforeach
+        </div>
       </div>
     </div>
   </div>
@@ -236,8 +322,12 @@
     display: none !important;
   }
 
-  #loanPage button, #loanPage input, #loanPage select, #loanPage textarea {
+  #loanPage button, #loanPage input, #loanPage select, #loanPage textarea, #loanPage a {
     font: inherit;
+  }
+
+  #loanPage a {
+    text-decoration: none;
   }
 
   #loanPage button {
@@ -302,7 +392,13 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
+    transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+  }
+
+  #loanPage .ln-btn-sm {
+    min-height: 30px;
+    padding: 0 11px;
+    font-size: 11px;
   }
 
   #loanPage .ln-full {
@@ -349,6 +445,12 @@
     background: var(--red-bg);
     color: var(--red);
     font-size: 12px;
+  }
+
+  #loanPage .ln-alert-success {
+    border-color: #bde3d3;
+    background: var(--teal-bg);
+    color: var(--teal-dark);
   }
 
   #loanPage .ln-alert ul {
@@ -481,11 +583,6 @@
   #loanPage textarea:focus {
     border-color: var(--teal);
     box-shadow: 0 0 0 3px rgba(10, 136, 120, 0.12);
-  }
-
-  #loanPage .ln-invalid {
-    border-color: var(--red) !important;
-    background: var(--red-bg) !important;
   }
 
   #loanPage .ln-two-col {
@@ -702,16 +799,10 @@
     font-weight: 700;
   }
 
-  #loanPage .ln-add:hover:not(:disabled) {
+  #loanPage .ln-add:hover {
     background: var(--teal);
     border-color: var(--teal);
     color: #ffffff;
-  }
-
-  #loanPage .ln-added {
-    background: var(--teal-bg);
-    border-color: #bde3d3;
-    color: var(--teal-dark);
   }
 
   #loanPage .ln-backdrop {
@@ -864,233 +955,33 @@
 </style>
 
 <script>
-  window.ruparupamaLoanAssets = @json($availableAssets ?? null);
-  window.ruparupamaLoanSelected = @json($selectedAssets ?? null);
-
   (function () {
     "use strict";
-
-    var page = document.getElementById("loanPage");
-    if (!page) return;
-
-    var fallbackAssets = [
-      { id: 1, kode_barang: "AST-2026-0143", nama_barang: "Proyektor Epson EB-X51", merk: "Epson", kondisi: "Baik", status: "tersedia", lokasi: "Gudang Lt. 1" },
-      { id: 2, kode_barang: "AST-2023-0044", nama_barang: "Laptop Lenovo ThinkPad E14", merk: "Lenovo", kondisi: "Baik", status: "tersedia", lokasi: "Gudang Lt. 1" },
-      { id: 3, kode_barang: "AST-2026-0144", nama_barang: "Proyektor BenQ MW351", merk: "BenQ", kondisi: "Baik", status: "tersedia", lokasi: "Lab. Computer R.304" }
-    ];
-
-    var assets = Array.isArray(window.ruparupamaLoanAssets) && window.ruparupamaLoanAssets.length
-      ? window.ruparupamaLoanAssets
-      : fallbackAssets;
-
-    var selectedIds = Array.isArray(window.ruparupamaLoanSelected)
-      ? window.ruparupamaLoanSelected.map(Number)
-      : [1, 2];
-
-    var cartEl = document.getElementById("lnCart");
-    var similarEl = document.getElementById("lnSimilar");
-    var countEl = document.getElementById("lnCartCount");
-    var hiddenEl = document.getElementById("lnHiddenInputs");
-    var modalEl = document.getElementById("lnScanModal");
-    var manualInput = document.getElementById("lnManualCode");
-    var scanResultEl = document.getElementById("lnScanResult");
-    var quickCodesEl = document.getElementById("lnQuickCodes");
-    var startDateEl = document.getElementById("lnTanggalPinjam");
-    var dueDateEl = document.getElementById("lnJatuhTempo");
-    var durationPillEl = document.getElementById("lnDurationPill");
-    var formEl = document.getElementById("loanForm");
+    var startEl = document.getElementById("lnTanggalPinjam");
+    var dueEl = document.getElementById("lnJatuhTempo");
+    var pillEl = document.getElementById("lnDurationPill");
 
     function updateDuration() {
-      if (!startDateEl || !dueDateEl || !durationPillEl) return;
-      if (!startDateEl.value || !dueDateEl.value) {
-        durationPillEl.textContent = "";
+      if (!startEl || !dueEl || !pillEl) return;
+      if (!startEl.value || !dueEl.value) {
+        pillEl.textContent = "";
         return;
       }
-      var d1 = new Date(startDateEl.value + "T00:00:00");
-      var d2 = new Date(dueDateEl.value + "T00:00:00");
+      var d1 = new Date(startEl.value + "T00:00:00");
+      var d2 = new Date(dueEl.value + "T00:00:00");
       var diffDays = Math.round((d2 - d1) / (1000 * 60 * 60 * 24));
       if (isNaN(diffDays)) {
-        durationPillEl.textContent = "";
+        pillEl.textContent = "";
         return;
       }
-      if (diffDays < 0) {
-        durationPillEl.textContent = "Jatuh tempo lebih awal dari tanggal pinjam";
-      } else {
-        durationPillEl.textContent = "Durasi: " + (diffDays + 1) + " hari";
-      }
+      pillEl.textContent = diffDays < 0
+        ? "Jatuh tempo lebih awal dari tanggal pinjam"
+        : "Durasi: " + (diffDays + 1) + " hari";
     }
 
-    function renderAll() {
-      var chosen = assets.filter(function (item) {
-        return selectedIds.indexOf(Number(item.id)) !== -1;
-      });
-
-      if (countEl) {
-        countEl.textContent = chosen.length + " item";
-      }
-
-      if (hiddenEl) {
-        hiddenEl.innerHTML = chosen.map(function (item) {
-          return '<input type="hidden" name="asset_ids[]" value="' + Number(item.id) + '" />';
-        }).join("");
-      }
-
-      if (cartEl) {
-        if (!chosen.length) {
-          cartEl.innerHTML = '<div class="ln-cart-empty"><strong>Belum ada aset dipilih</strong><span>Gunakan tombol Scan QR atau pilih dari aset tersedia serupa.</span></div>';
-        } else {
-          cartEl.innerHTML = chosen.map(function (item) {
-            return (
-              '<div class="ln-cart-item">' +
-                '<div class="ln-cart-copy">' +
-                  '<code>' + item.kode_barang + '</code>' +
-                  '<small>' + item.nama_barang + ' · ' + item.kondisi + ' · ' + (item.lokasi || "-") + '</small>' +
-                '</div>' +
-                '<button type="button" class="ln-remove" data-remove-id="' + Number(item.id) + '" aria-label="Hapus ' + item.kode_barang + '">&times;</button>' +
-              '</div>'
-            );
-          }).join("");
-
-          cartEl.querySelectorAll("[data-remove-id]").forEach(function (btn) {
-            btn.addEventListener("click", function () {
-              var id = Number(btn.getAttribute("data-remove-id"));
-              selectedIds = selectedIds.filter(function (x) { return x !== id; });
-              renderAll();
-            });
-          });
-        }
-      }
-
-      if (similarEl) {
-        similarEl.innerHTML = assets.map(function (item) {
-          var isAdded = selectedIds.indexOf(Number(item.id)) !== -1;
-          var eligible = item.status === "tersedia" && item.kondisi === "Baik";
-          return (
-            '<div class="ln-sim-item">' +
-              '<div>' +
-                '<strong>' + item.nama_barang + '</strong>' +
-                '<small>' + item.kode_barang + ' · ' + item.status + ' · ' + item.kondisi + ' · ' + (item.lokasi || "-") + '</small>' +
-              '</div>' +
-              (isAdded
-                ? '<button type="button" class="ln-add ln-added" disabled>Dipilih</button>'
-                : '<button type="button" class="ln-add" data-add-id="' + Number(item.id) + '" ' + (!eligible ? "disabled" : "") + '>' + (eligible ? "Tambah" : "Tidak tersedia") + '</button>') +
-            '</div>'
-          );
-        }).join("");
-
-        similarEl.querySelectorAll("[data-add-id]").forEach(function (btn) {
-          btn.addEventListener("click", function () {
-            var id = Number(btn.getAttribute("data-add-id"));
-            if (selectedIds.indexOf(id) === -1) {
-              selectedIds.push(id);
-              renderAll();
-            }
-          });
-        });
-      }
-    }
-
-    function addAssetByCode(code) {
-      var clean = String(code || "").trim().toUpperCase();
-      if (!scanResultEl) return;
-      scanResultEl.classList.remove("hidden", "is-error");
-
-      if (!clean) {
-        scanResultEl.textContent = "Masukkan atau pindai kode aset terlebih dahulu.";
-        scanResultEl.classList.add("is-error");
-        return;
-      }
-
-      var found = assets.find(function (item) {
-        return String(item.kode_barang).toUpperCase() === clean;
-      });
-
-      if (!found) {
-        scanResultEl.textContent = "Kode aset " + clean + " tidak ditemukan.";
-        scanResultEl.classList.add("is-error");
-        return;
-      }
-
-      if (found.status !== "tersedia" || found.kondisi !== "Baik") {
-        scanResultEl.textContent = found.kode_barang + " tidak memenuhi syarat (status: " + found.status + ", kondisi: " + found.kondisi + ").";
-        scanResultEl.classList.add("is-error");
-        return;
-      }
-
-      if (selectedIds.indexOf(Number(found.id)) === -1) {
-        selectedIds.push(Number(found.id));
-        renderAll();
-      }
-
-      scanResultEl.textContent = found.kode_barang + " (" + found.nama_barang + ") ditambahkan ke daftar pengajuan.";
-    }
-
-    if (quickCodesEl) {
-      quickCodesEl.innerHTML = assets.map(function (item) {
-        return '<button type="button" class="ln-chip" data-quick-code="' + item.kode_barang + '">' + item.kode_barang + '</button>';
-      }).join("");
-
-      quickCodesEl.querySelectorAll("[data-quick-code]").forEach(function (chip) {
-        chip.addEventListener("click", function () {
-          var code = chip.getAttribute("data-quick-code");
-          if (manualInput) manualInput.value = code;
-          addAssetByCode(code);
-        });
-      });
-    }
-
-    var openScanBtn = document.getElementById("lnOpenScan");
-    var closeScanBtn = document.getElementById("lnCloseScan");
-    var manualAddBtn = document.getElementById("lnManualAdd");
-
-    if (openScanBtn && modalEl) {
-      openScanBtn.addEventListener("click", function () {
-        if (scanResultEl) scanResultEl.classList.add("hidden");
-        modalEl.classList.remove("hidden");
-        if (manualInput) manualInput.focus();
-      });
-    }
-
-    if (closeScanBtn && modalEl) {
-      closeScanBtn.addEventListener("click", function () {
-        modalEl.classList.add("hidden");
-      });
-    }
-
-    if (modalEl) {
-      modalEl.addEventListener("mousedown", function (e) {
-        if (e.target === modalEl) modalEl.classList.add("hidden");
-      });
-    }
-
-    if (manualAddBtn && manualInput) {
-      manualAddBtn.addEventListener("click", function () {
-        addAssetByCode(manualInput.value);
-      });
-      manualInput.addEventListener("keydown", function (e) {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          addAssetByCode(manualInput.value);
-        }
-      });
-    }
-
-    if (startDateEl) startDateEl.addEventListener("change", updateDuration);
-    if (dueDateEl) dueDateEl.addEventListener("change", updateDuration);
-
-    if (formEl) {
-      formEl.addEventListener("submit", function (e) {
-        if (formEl.getAttribute("data-demo") === "true") {
-          e.preventDefault();
-          alert("Mode preview aktif. Hapus data-demo=\"true\" dan isi action form saat disambungkan ke controller.");
-        }
-      });
-    }
-
-    window.ruparupamaLoanAddByCode = addAssetByCode;
-
+    startEl?.addEventListener("change", updateDuration);
+    dueEl?.addEventListener("change", updateDuration);
     updateDuration();
-    renderAll();
   })();
 </script>
 @endsection

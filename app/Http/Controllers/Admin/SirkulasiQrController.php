@@ -3,13 +3,18 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
+use App\Models\Asset;
+use Illuminate\View\View;
 
 class SirkulasiQrController extends Controller
 {
-    function index()
+    public function index(): View
     {
-        return view('admin.scan');
+        $assets = Asset::with('category')
+            ->get(['id', 'category_id', 'kode_barang', 'nama_barang', 'merk', 'kondisi', 'status', 'lokasi']);
+
+        return view('admin.scan', [
+            'assets' => $assets,
+        ]);
     }
-    //
 }

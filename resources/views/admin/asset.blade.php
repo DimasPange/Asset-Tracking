@@ -414,8 +414,32 @@
                                     <div><small style="color: #64748b;">{{ $asset->merk ?: '-' }}</small></div>
                                 </td>
                                 <td>{{ $asset->category->nama_kategori ?? '-' }}</td>
+                                @php
+                                    $kondisi = strtolower((string) $asset->kondisi);
+                                    $statusAsli = strtolower((string) $asset->status);
+
+                                    if (in_array($kondisi, ['rusak_berat', 'rusak'], true)) {
+                                        $statusTampil = 'tidak tersedia (rusak berat)';
+                                        $badgeColor = '#b91c1c';
+                                        $badgeBg = '#fef2f2';
+                                    } elseif ($kondisi === 'rusak_ringan') {
+                                        $statusTampil = $statusAsli === 'dipinjam' ? 'dipinjam (rusak ringan)' : 'perlu cek / rusak ringan';
+                                        $badgeColor = '#b45309';
+                                        $badgeBg = '#fffbeb';
+                                    } else {
+                                        $statusTampil = $statusAsli ?: 'tersedia';
+                                        $badgeColor = $statusAsli === 'dipinjam' ? '#1d4ed8' : '#047857';
+                                        $badgeBg = $statusAsli === 'dipinjam' ? '#eff6ff' : '#ecfdf5';
+                                    }
+                                @endphp
+
                                 <td>{{ $asset->kondisi }}</td>
-                                <td>{{ $asset->status }}</td>
+                                <td>
+                                    <span
+                                        style="display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; color: {{ $badgeColor }}; background: {{ $badgeBg }};">
+                                        {{ $statusTampil }}
+                                    </span>
+                                </td>
                                 <td>{{ $asset->lokasi }}</td>
                                 <td style="white-space: nowrap;">
                                     <a href="{{ route('assets.edit', $asset->id) }}"

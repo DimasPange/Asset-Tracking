@@ -47,4 +47,8 @@ class Loan extends Model
     {
         return $this->hasMany(Loan_Item::class, 'loan_id');
     }
+    public function fine()
+    {
+        return $this->hasOne(\App\Models\Fines::class, 'loan_id');
+    }
 }

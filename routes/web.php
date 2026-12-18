@@ -10,6 +10,10 @@ use App\Http\Controllers\Admin\SirkulasiQrController;
 use App\Http\Controllers\Petugas\DashboardController as PetugasDashboardController;
 use App\Http\Controllers\Peminjam\DashboardController as PeminjamDashboardController;
 use App\Http\Controllers\Peminjam\PengajuanController as PeminjamPengajuanController;
+use App\Http\Controllers\Admin\DendaController as AdminDendaController;
+use App\Http\Controllers\Admin\PengembalianController as AdminPengembalianController;
+use App\Http\Controllers\Admin\RekapController;
+use App\Http\Controllers\Admin\PenggunaController;
 
 Route::get('/', function () {
     return view('auth.login');
@@ -49,6 +53,21 @@ Route::middleware(['auth'])->group(function () {
 
 
         Route::get('/scan', [SirkulasiQrController::class, 'index'])->name('scan.index');
+        //pengembaliann
+        Route::get('/pengembalian', [AdminPengembalianController::class, 'index'])->name('admin.pengembalian.index');
+        Route::post('/pengembalian/{loan}', [AdminPengembalianController::class, 'store'])->name('admin.pengembalian.store');
+        //dendo
+        Route::get('/denda', [AdminDendaController::class, 'index'])->name('admin.denda.index');
+        Route::patch('/denda/{fine}', [AdminDendaController::class, 'update'])->name('admin.denda.update');
+
+        //rekap
+        Route::get('/rekap', [RekapController::class, 'index'])->name('admin.rekap.index');
+
+        //user
+        Route::get('/pengguna', [PenggunaController::class, 'index'])->name('admin.pengguna.index');
+        Route::post('/pengguna', [PenggunaController::class, 'store'])->name('admin.pengguna.store');
+        Route::put('/pengguna/{user}', [PenggunaController::class, 'update'])->name('admin.pengguna.update');
+        Route::delete('/pengguna/{user}', [PenggunaController::class, 'destroy'])->name('admin.pengguna.destroy');
     });
 
     // Petugas
